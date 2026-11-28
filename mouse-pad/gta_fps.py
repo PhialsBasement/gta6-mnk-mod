@@ -13,6 +13,8 @@ Memory only; a game restart undoes it. Usage: gta_fps.py apply [fps]
 import struct
 import sys
 
+import gta_codepatch
+
 BASE = 0x400000
 DEFAULT_FPS = 60
 MIN_FRAME_S = 1 / 3000            # RAGE's own floor (0x39AEC33E)
@@ -37,13 +39,8 @@ def _code_patches(fps):
 
 def keep_applied(repl, fps=DEFAULT_FPS):
     """Applies the unlock where the game has the stock code; returns a short status line."""
-    patches = _code_patches(fps)
-    current = [repl.read(BASE + addr, len(new)) for addr, _, new in patches]
-    if any(cur not in (stock, new) for cur, (_, stock, new) in zip(current, patches)):
+    if not gta_codepatch.apply_sites(repl, _code_patches(fps)):
         return "fps unlock skipped: the frame-rate code is already changed (another FPS mod?)"
-    for cur, (addr, _, new) in zip(current, patches):
-        if cur != new:
-            repl.write(BASE + addr, new, live_code=True)
     floor = struct.pack("<f", MIN_FRAME_S)
     for addr in TIMER_FLOORS:
         if repl.read(BASE + addr, 4) != floor:

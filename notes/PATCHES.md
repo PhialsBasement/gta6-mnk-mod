@@ -76,13 +76,25 @@ holds it near 30-35 fps; reaching 45-60 needs the render-resolution patch (TAA2U
 PSSR on Pro), not ported. `look_sender` averages the mouse over the game's current frame
 time (read from 0xE76885C), so faster frames also mean less smoothing.
 
+## Close-game fix
+
+| Patch | Where | Stock | Patched | Code |
+|---|---|---|---|---|
+| Close-game fix | 0x65742C0 (7 bytes) | `lea rbx, [rbp-0x1ac]` (start of the save-space check) | `xor ebx, ebx; jmp 0x6574710` | `gta_closefix.py` |
+
+Closing the game after loading a save hangs and ends in CE-108255-1: the game runs a
+synchronous SAVEDATAA00 / SPACECHECK00.dat space check on the way out that does not
+return. HSgod's fix (root cause by Eizovoid) skips it, reporting success (ebx = 0) to the
+code that handles the result. VI-Patch's variant instead changes one argument of the
+save-data call (0x65743B2: 0x20 -> 1).
+
 ## Undo
 
 * `python3 gta_patches.py revert`: clamps and look scale back to stock.
 * `python3 gta_tuning.py revert`: acceleration thresholds back to stock. A fresh process
   does not know the original slew pointers or snap bytes, so those stay patched until the
   game rebuilds its cameras or restarts.
-* The weather fix and frame-rate unlock have no undo command; restarting the game removes
+* The weather fix, frame-rate unlock and close-game fix have no undo command; restarting the game removes
   them, and `--fps 0` keeps mouse-pad from applying the unlock.
 * Restarting the game undoes everything.
 

@@ -9,6 +9,7 @@ import struct
 import threading
 import time
 
+import gta_closefix
 import gta_fps
 import gta_patches
 import gta_tuning
@@ -117,7 +118,9 @@ class GameState:
             tuning = self.tuning.keep_applied(repl)
             weather = gta_weather.keep_applied(repl)
             fps = gta_fps.keep_applied(repl, self.fps) if self.fps else "fps stock"
-            self.patches = "applied (look scale %g; %s; %s; %s)" % (self.look_scale, tuning, weather, fps)
+            close = gta_closefix.keep_applied(repl)
+            self.patches = "applied (look scale %g; %s; %s; %s; %s)" % (
+                self.look_scale, tuning, weather, fps, close)
         except (RuntimeError, OSError, ValueError) as e:
             self.patches = "not applied: %s" % e
 

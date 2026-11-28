@@ -17,7 +17,7 @@ A port to the Xbox emulators is planned: addresses will differ there, but
 
 | Path | Contents |
 |---|---|
-| `mouse-pad/` | the bridge and its modules: `look_model` / `look_sender` (mouse to stick), `gta_gamestate`, `gta_patches`, `gta_tuning`, `gta_weather`, `gta_fps`, `gta_cheats`, and their tests (`test_*.py`) |
+| `mouse-pad/` | the bridge and its modules: `look_model` / `look_sender` (mouse to stick), `gta_gamestate`, `gta_patches`, `gta_tuning`, `gta_weather`, `gta_fps`, `gta_closefix`, `gta_cheats`, and their tests (`test_*.py`) |
 | `data/` | clamp patch list, cheat files |
 | `ps5repl/` | payload source (`make` needs the ps5-payload-sdk in `~/.local/opt`) |
 | `notes/` | `PATCHES.md` (what is patched and why), `input_pipeline.md` (how stick input becomes camera motion) |
@@ -100,8 +100,9 @@ or not in proportion to the mouse.
   (`chawalanddeigh.json`) and **TeeKay87** (`teekay87.json`), used unchanged.
   `gta_cheats.py` only applies them safely.
 * `ps5repl`'s page-table write is adapted from CheatRunner (`cr_mdbg.c`, GPL-3.0).
-* The frame-rate unlock (`gta_fps.py`) is ported from **HSgod**'s GTA VI FPS unlocker
-  (https://github.com/HSgod/ps5-fpsunlocker-gta6).
+* The frame-rate unlock (`gta_fps.py`) and the close-game fix (`gta_closefix.py`) are
+  ported from **HSgod**'s GTA VI FPS unlocker (https://github.com/HSgod/ps5-fpsunlocker-gta6);
+  the close-game hang's root cause was found by **Eizovoid**.
 * The weather fix (`gta_weather.py`) is VI-Patch's (https://github.com/ZiZc3/VI-Patch):
   weather code by **idarius**, in-game month fix by **ZiZc3**, moved to a different
   address so it does not collide with the cheats.
