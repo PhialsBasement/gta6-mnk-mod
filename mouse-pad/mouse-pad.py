@@ -325,7 +325,7 @@ class Bridge:
         self.last_triangle = -1e9
         self.exit_at = None
         self.left_at = -1e9
-        self.game = GameState(args.look_scale)
+        self.game = GameState(args.look_scale, args.fps)
         self.send_log = open(args.send_log, "w", buffering=1) if args.send_log else None
         self.last_sent = None
         self.actions = Actions()
@@ -496,7 +496,8 @@ class Bridge:
         aiming = e.BTN_RIGHT in self.held and not self.vehicle
         # --speed counts/s turn the camera at its fastest; same degrees per count on both axes.
         deg_per_count = self.look_models["foot"].max_rate() / a.speed
-        bx, by = self.look.step(now, dx, dy, deg_per_count, "aim" if aiming else "foot")
+        bx, by = self.look.step(now, dx, dy, deg_per_count, "aim" if aiming else "foot",
+                                self.game.frame_s)
         rx, ry = stick_value(bx), stick_value(by)
         lx, ly, l2, r2, btns, hat, (kx, ky) = self.out
         if kx or ky:
@@ -594,6 +595,8 @@ def main():
     ap.add_argument("--look-scale", type=float, default=3.0,
                     help="GTA look patches: look values x this past the old full stick "
                          "(0 = leave the game unpatched)")
+    ap.add_argument("--fps", type=int, default=60,
+                    help="unlock the game's frame rate to this (0 = leave the stock 30)")
     ap.add_argument("--send-log", metavar="FILE",
                     help="write the time (monotonic s) and right-stick bytes of every change")
     args = ap.parse_args()

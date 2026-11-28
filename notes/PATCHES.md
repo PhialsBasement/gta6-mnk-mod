@@ -45,12 +45,45 @@ value is in `input_pipeline.md`.
 
   See `input_pipeline.md` §12 C.
 
+## Weather fix
+
+| Patch | Where | Stock | Patched | Code |
+|---|---|---|---|---|
+| Weather fix | hook 0x14E7406 (10 bytes), new code at 0x8F6B000 (68 bytes) | `mov rdx, [0xD7970C8]; mov [r15], rdx` | `jmp 0x8F6B000; nop` | `gta_weather.py` |
+
+In 01.002.001 the weather never leaves its winter list, so it stays sunny. This is
+VI-Patch's fix (weather code by idarius, in-game month fix by ZiZc3): the new code picks
+the season's weather list from the in-game month. VI-Patch puts it at 0x8F69400, where
+the Unlimited Health cheat's cave also lives, so here it is moved to unused space at
+0x8F6B000, with its three data reads and the jump back re-aimed (checked by
+disassembly: every target is unchanged). If the hook holds anything other than the stock
+or our bytes (for example VI-Patch's own weather fix is loaded), it is left alone.
+
+## Frame-rate unlock
+
+| Patch | Where | Stock | Patched |
+|---|---|---|---|
+| Frame-rate target | 0x3F73E51, 0x40D2BE1 | `mov eax, [settings fps]` | `mov eax, 60` |
+| Timer floor (code) | 0x3F73ECD; 0x41EC831 | `mov eax, [..+0x614]`; `vmovss [floor], xmm0` | `mov eax, 3000`; 8 x `nop` |
+| Timer floor (live) | 0xABAB49C, 0xABAB4A0 (float) | 1/30 s | 1/3000 s |
+| Target frame time | 0xE3BE220 (u32), lock 0xE7BBB08 (u8) | 33333 us, lock 2 | 16666 us, lock 0xFF (auto) |
+
+Ported from HSgod's GTA VI FPS unlocker; `gta_fps.py`, `mouse-pad.py --fps` (default 60,
+0 = stock). The timer floor keeps the game at normal speed above 30 fps. With the lock on
+auto, the game derives its vsync divider from the target (0x44A2E60): at 60 Hz output and
+60 fps it settles on 1, a frame every refresh. On a base PS5 at full resolution the GPU
+holds it near 30-35 fps; reaching 45-60 needs the render-resolution patch (TAA2U on base,
+PSSR on Pro), not ported. `look_sender` averages the mouse over the game's current frame
+time (read from 0xE76885C), so faster frames also mean less smoothing.
+
 ## Undo
 
 * `python3 gta_patches.py revert`: clamps and look scale back to stock.
 * `python3 gta_tuning.py revert`: acceleration thresholds back to stock. A fresh process
   does not know the original slew pointers or snap bytes, so those stay patched until the
   game rebuilds its cameras or restarts.
+* The weather fix and frame-rate unlock have no undo command; restarting the game removes
+  them, and `--fps 0` keeps mouse-pad from applying the unlock.
 * Restarting the game undoes everything.
 
 ## Cheats (F11, F2-F4, F6-F9)

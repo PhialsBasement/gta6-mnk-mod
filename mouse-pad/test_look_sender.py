@@ -19,9 +19,9 @@ JITTER_S = 0.004                               # Remote Play input jitter, +-
 SETTLE_S = 0.2                                 # after the mouse stops, before comparing
 
 
-def simulate(counts_per_s, duration_s, seed=1):
-    """Mouse moving at counts_per_s(t) = (x, y) for duration_s. Returns (mouse_deg,
-    camera_deg, per-frame camera heading in deg) at the end."""
+def simulate(counts_per_s, duration_s, seed=1, frame_s=ls.GAME_FRAME_S):
+    """Mouse moving at counts_per_s(t) = (x, y) for duration_s, with the game running at
+    frame_s per frame. Returns (mouse_deg, camera_deg, per-frame camera heading in deg)."""
     rng = random.Random(seed)
     sender = ls.LookSender({"foot": FOOT}, rng=random.Random(seed + 1000))
     owed = [0.0, 0.0]
@@ -39,21 +39,21 @@ def simulate(counts_per_s, duration_s, seed=1):
             owed[1] -= dy
             moved[0] += dx
             moved[1] += dy
-        sent.append((t, *sender.step(t, dx, dy, DEG_PER_COUNT, "foot")))
+        sent.append((t, *sender.step(t, dx, dy, DEG_PER_COUNT, "foot", frame_s)))
         t += TICK_S
     camera = [0.0, 0.0]
     per_frame = []
-    read_t = rng.uniform(0, ls.GAME_FRAME_S)
+    read_t = rng.uniform(0, frame_s)
     i = 0
     while read_t < t:
         seen = read_t - rng.uniform(0, JITTER_S)      # the game sees input sent a little earlier
         while i + 1 < len(sent) and sent[i + 1][0] <= seen:
             i += 1
         rate_h, rate_p = FOOT.rate_of_bytes(sent[i][1], sent[i][2])
-        camera[0] += rate_h * ls.GAME_FRAME_S
-        camera[1] += rate_p * ls.GAME_FRAME_S
-        per_frame.append(rate_h * ls.GAME_FRAME_S)
-        read_t += ls.GAME_FRAME_S
+        camera[0] += rate_h * frame_s
+        camera[1] += rate_p * frame_s
+        per_frame.append(rate_h * frame_s)
+        read_t += frame_s
     mouse = [moved[0] * DEG_PER_COUNT, moved[1] * DEG_PER_COUNT]
     return mouse, camera, per_frame
 
@@ -93,6 +93,17 @@ def test_faster_than_the_game_is_capped_not_stored():
     fastest_per_frame = FOOT.max_rate() * ls.GAME_FRAME_S
     assert max(per_frame) <= fastest_per_frame * 1.001
     assert per_frame[-1] == 0.0                            # stopped once the mouse did
+
+
+def test_frame_rate_unlocked_to_60():
+    """With the game at 60 fps the sender averages over 1/60 s, so each of the twice as
+    many reads still gets exactly one frame of motion."""
+    sixty_fps_frame_s = 1 / 60
+    for seed in SEEDS:
+        mouse, camera, per_frame = simulate(lambda t: (3000, 0), 1.0, seed, sixty_fps_frame_s)
+        assert abs(camera[0] - mouse[0]) < 0.01 * mouse[0], (seed, mouse, camera)
+        steady = per_frame[6:54]
+        assert statistics.pstdev(steady) / statistics.mean(steady) < 0.05
 
 
 def test_diagonal_keeps_its_direction():

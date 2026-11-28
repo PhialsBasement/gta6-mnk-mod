@@ -5,11 +5,14 @@ see ps5repl/cmd_gta.c in this project for where those flags live in the game.
 """
 import os
 import socket
+import struct
 import threading
 import time
 
+import gta_fps
 import gta_patches
 import gta_tuning
+import gta_weather
 
 # The PS5 running ps5repl; set PS5_HOST to override.
 PS5 = os.environ.get("PS5_HOST", "192.168.137.217")
@@ -22,6 +25,9 @@ PATCH_CHECK_S = 5.0   # how often to confirm the look patches survive (2 small r
 # Patch only once the game has been in the world this long without interruption: during
 # bring-up its action table can still move, and a write would land in freed memory.
 PATCH_SETTLE_S = 10.0
+FRAME_TIME = 0xE76885C        # float: the game's current frame time (s)
+FRAME_S_MIN, FRAME_S_MAX = 1 / 240, 1 / 10   # outside this a read is not a frame time
+STOCK_FRAME_S = 1 / 30
 TIMEOUT_S = 1.0
 WRITE_MAX = 256       # bytes per ps5repl write command (WRITE_MAX in cmd_write.c)
 AWRITE_MAX = 16       # bytes per ps5repl awrite command (AWRITE_MAX in cmd_write.c)
@@ -84,12 +90,14 @@ def parse_state(reply):
 class GameState:
     """Polls the game on a thread; `vehicle` and `menu` are None while unknown.
 
-    With a look_scale, also keeps gta_patches and gta_tuning applied (a game restart
-    undoes them); `patches` describes their state.
+    With a look_scale, also keeps gta_patches, gta_tuning and gta_weather applied (a game
+    restart undoes them); `patches` describes their state.
     """
 
-    def __init__(self, look_scale=None):
+    def __init__(self, look_scale=None, fps=0):
         self.vehicle = None
+        self.frame_s = STOCK_FRAME_S      # the game's frame time, read with each poll
+        self.fps = fps                    # frame-rate unlock target; 0 leaves it stock
         self.menu = None
         self.error = "starting"
         self.look_scale = look_scale
@@ -107,7 +115,9 @@ class GameState:
             if not gta_patches.is_applied(repl, self.look_scale):
                 gta_patches.apply(repl, self.look_scale)
             tuning = self.tuning.keep_applied(repl)
-            self.patches = "applied (look scale %g; %s)" % (self.look_scale, tuning)
+            weather = gta_weather.keep_applied(repl)
+            fps = gta_fps.keep_applied(repl, self.fps) if self.fps else "fps stock"
+            self.patches = "applied (look scale %g; %s; %s; %s)" % (self.look_scale, tuning, weather, fps)
         except (RuntimeError, OSError, ValueError) as e:
             self.patches = "not applied: %s" % e
 
@@ -122,6 +132,9 @@ class GameState:
         while not self._stop:
             self.vehicle, self.menu = parse_state(repl.command("state"))
             self.error = None
+            frame_s = struct.unpack("<f", repl.read(gta_patches.BASE + FRAME_TIME, 4))[0]
+            if FRAME_S_MIN <= frame_s <= FRAME_S_MAX:
+                self.frame_s = frame_s
             now = time.monotonic()
             time.sleep(POLL_S)
             if not self.look_scale or self.menu:
