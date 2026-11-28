@@ -14,16 +14,18 @@ value is in `input_pipeline.md`.
 | Patch | Where | Stock | Patched | Code |
 |---|---|---|---|---|
 | Look clamp | 658 rip-relative fields in 236 inlined action getters (`data/gta_clamp_patches.json`) | load ±1.0 | load ±64.0 (0x9AAB4A0 / 0x9AB1F90) | `gta_patches.py` |
-| Look scale | LOOK_LR / LOOK_UD action + 0x110 (actions 390 and 637 of the table at 0xD7B30EC) | 1.0 | 4.0 (`--look-scale`) | `gta_patches.py` |
+| Look scale | LOOK_LR / LOOK_UD action + 0x110 (actions 390 and 637 of the table at 0xD7B30EC) | 1.0 | 3.0 (`--look-scale`) | `gta_patches.py` |
 | Look acceleration off | 0xB1690C0 (third person), 0xB169508 (first person) | 0.925, 0.9 | 2.0 | `gta_tuning.py` |
 | Speed slew off | each camera's param 58 (vtable 0x9FB0C00), pointers at +0x68 / +0x70 | -> accel 8.4/s, decel 9/s | -> 1000.0 at 0x9AAA4B0 | `gta_tuning.py` |
 | Axis snapping off | byte +0x3C of every look-input metadata (vtables 0xA2EA4D8 on foot, 0xA2EA498 aim), found through the behaviour pool | 1 (snap within 20° / 10°) | 0 | `gta_tuning.py` |
 
 * **Look scale** gives the fast flicks: the camera uses the unclamped look value, so turn
-  speed keeps growing past full stick (up to ~842 °/s heading at 4.0).
+  speed keeps growing past full stick (up to ~631 °/s heading at 3.0). 3 rather than 4:
+  each stick byte is a smaller step in turn speed (finer slow aim), at the cost of the
+  fastest flick (842 °/s at 4).
 * **Look clamp**: the report predicts the camera does not need it (it reads the value
   unclamped). It mainly changes clamped LOOK users such as lock-on target switching.
-  Reverting it while keeping scale 4 is untested.
+  Reverting it while keeping the scale is untested.
 * **Look acceleration**: past the threshold, holding for 0.25 s blended over 0.275 s
   to a ~1.27x faster curve, so the speed changed in the middle of a swipe. 2.0 can never
   be reached because the curve input is capped at 1.
@@ -77,3 +79,14 @@ Mistakes that broke the game, kept here so they are not repeated:
 * **Faking the criminal-profile tier** by patching the tier getter 0x1642630 to return 7
   corrupted memory: its 25 callers use it for more than the player's own tier.
 * **Enabling a cheat right after a load** can crash it. Turn cheats on once in the world.
+
+## Tried and dropped
+
+* **Flattening the response curve.** It makes slow aim coarser, not finer: at 1 °/s one
+  stick byte changes the turn by 53% with the stock curve, 99% with `MAG = m` and 263%
+  fully linear. The stock cubic curve gives the finest steps near zero.
+* **Closed loop** (reading each frame's applied rotation through param 58 +0x40 and paying
+  the difference back). A live recording confirmed the model: sign right, actual/model
+  gain 1.005, input delay about 4 ms. But each frame's error is only known after the frame,
+  and timing jitter makes phantom errors at the end of every motion. Paying them back
+  pulled the camera backwards just as the mouse stopped ("trampoline"), so it was removed.

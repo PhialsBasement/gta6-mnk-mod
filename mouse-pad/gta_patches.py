@@ -24,7 +24,7 @@ ACTION_ID_AT = 0x128
 ACTION_SCALE_AT = 0xD0 + 0x40         # value object at +0xD0, its scale float at +0x40
 STOCK_SCALE = 1.0
 LOOK_ACTIONS = {390: 0xA987235F, 637: 0xD2047988}   # INPUT_LOOK_LR, INPUT_LOOK_UD
-DEFAULT_LOOK_SCALE = 4.0
+DEFAULT_LOOK_SCALE = 3.0
 
 
 def _patches():

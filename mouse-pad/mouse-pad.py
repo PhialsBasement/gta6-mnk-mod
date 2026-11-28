@@ -18,7 +18,7 @@ faster by 10% and print the --speed to keep.
 The mouse turns the camera through the right stick: look_sender sends the stick value
 whose turn rate, by the game's own response (look_model), matches the mouse's.
 
-Usage: mouse-pad.py [--speed 16000] [--invert-y] [--look-scale 4]
+Usage: mouse-pad.py [--speed 16000] [--invert-y] [--look-scale 3]
 """
 import argparse
 import math
@@ -591,7 +591,7 @@ def main():
     ap.add_argument("--speed", type=float, default=16000,
                     help="mouse counts/s that turn the camera at its fastest (lower = faster)")
     ap.add_argument("--invert-y", action="store_true")
-    ap.add_argument("--look-scale", type=float, default=4.0,
+    ap.add_argument("--look-scale", type=float, default=3.0,
                     help="GTA look patches: look values x this past the old full stick "
                          "(0 = leave the game unpatched)")
     ap.add_argument("--send-log", metavar="FILE",
