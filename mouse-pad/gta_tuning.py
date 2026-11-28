@@ -8,6 +8,9 @@ Memory only; a game restart undoes them. See notes/PATCHES.md and notes/input_pi
 * Speed slew off: each camera's look-speed param (id 58) limits how fast its turn speed
   follows the stick (8.4/s up, 9/s down), read through two pointers. Both are pointed
   at a 1000.0 constant in read-only data, so the speed follows within one frame.
+* Axis snapping off: each look-input behaviour shrinks the minor axis within 20 deg of
+  vertical and 10 deg of horizontal, so small off-axis motion is lost. Its enable byte
+  (metadata +0x3C) becomes 0.
 
 Usage: gta_tuning.py apply | revert
 """
@@ -22,6 +25,9 @@ ACCEL_OFF = 2.0
 BEHAVIOUR_POOL = 0xAE76D78              # u64 -> {u64 base, u32 element size, u32 count}
 LOOK_INPUT_VTABLES = {0xA2F9230, 0xA2F92D0, 0xA2F9370, 0xA2F8430}
 BEH_OWNER = 0x58                        # look-input behaviour -> owning camera
+BEH_META = 0x48                         # look-input behaviour -> its metadata
+LOOK_META_VTABLES = {0xA2EA4D8, 0xA2EA498}   # on-foot look, aim look
+SNAP_ENABLE = 0x3C                      # metadata: axis snapping on (1) / off (0)
 PARAM_COUNT, PARAM_LIST = 476, 480      # camera: u32 count, u64 array of param objects
 PARAM_ID = 24
 LOOK_SPEED_ID = 58
@@ -51,6 +57,8 @@ class Tuning:
     def __init__(self):
         self.params = set()      # param 58 of each camera found
         self.original = {}       # param 58 address -> (accel ptr, decel ptr) we replaced
+        self.metas = set()       # look-input metadata found
+        self.snap_original = {}  # metadata address -> snap byte we replaced
         self.next_scan = 0.0
 
     def _is_look_speed(self, repl, param):
@@ -66,20 +74,34 @@ class Tuning:
         params = struct.unpack("<%dQ" % count, repl.read(array, 8 * count))
         return [p for p in params if self._is_look_speed(repl, p)]
 
+    def _is_look_meta(self, repl, meta):
+        return _u64(repl.read(meta, 8)) - BASE in LOOK_META_VTABLES
+
     def _scan(self, repl):
-        """Param 58 of every camera that has a look input."""
+        """(param 58 of every camera with a look input, every look-input metadata)."""
         pool = _u64(repl.read(BASE + BEHAVIOUR_POOL, 8))
         head = repl.read(pool, 16)
         base, size, count = _u64(head), *struct.unpack_from("<II", head, 8)
-        cameras = set()
+        cameras, metas = set(), set()
         for i in range(count):
             element = base + i * size
             if _u64(repl.read(element, 8)) - BASE not in LOOK_INPUT_VTABLES:
                 continue
-            owner = _u64(repl.read(element + BEH_OWNER, 8))
+            links = repl.read(element + BEH_META, BEH_OWNER + 8 - BEH_META)
+            meta, owner = _u64(links), _u64(links, BEH_OWNER - BEH_META)
             if owner:
                 cameras.add(owner)
-        return {p for camera in cameras for p in self._camera_params(repl, camera)}
+            if meta and self._is_look_meta(repl, meta):
+                metas.add(meta)
+        params = {p for camera in cameras for p in self._camera_params(repl, camera)}
+        return params, metas
+
+    def _snap_off(self, repl, meta):
+        snap = repl.read(meta + SNAP_ENABLE, 1)
+        if snap == b"\x00":
+            return
+        self.snap_original.setdefault(meta, snap)
+        repl.write(meta + SNAP_ENABLE, b"\x00")
 
     def _slew_off(self, repl, param):
         ptrs = struct.unpack("<2Q", repl.read(param + SLEW_PTRS[0], 16))
@@ -96,13 +118,20 @@ class Tuning:
         if not _accel_off(repl):
             _set_accel(repl, lambda stock: ACCEL_OFF)
         self.params = {p for p in self.params if self._is_look_speed(repl, p)}
+        self.metas = {m for m in self.metas if self._is_look_meta(repl, m)}
         if time.monotonic() >= self.next_scan:
-            self.params |= self._scan(repl)
+            params, metas = self._scan(repl)
+            self.params |= params
+            self.metas |= metas
             self.next_scan = time.monotonic() + RESCAN_S
         self.original = {p: ptrs for p, ptrs in self.original.items() if p in self.params}
+        self.snap_original = {m: b for m, b in self.snap_original.items() if m in self.metas}
         for p in self.params:
             self._slew_off(repl, p)
-        return "look accel off, slew off on %d cameras" % len(self.params)
+        for m in self.metas:
+            self._snap_off(repl, m)
+        return "look accel off, slew off on %d cameras, snap off on %d look inputs" % (
+            len(self.params), len(self.metas))
 
     def revert(self, repl):
         _set_accel(repl, lambda stock: stock)
@@ -113,7 +142,11 @@ class Tuning:
             for off, ptr in zip(SLEW_PTRS, ptrs):
                 repl.write(param + off, struct.pack("<Q", ptr), live_code=True)
             restored += 1
+        for meta, snap in self.snap_original.items():
+            if self._is_look_meta(repl, meta):
+                repl.write(meta + SNAP_ENABLE, snap)
         self.params, self.original = set(), {}
+        self.metas, self.snap_original = set(), {}
         return restored
 
 

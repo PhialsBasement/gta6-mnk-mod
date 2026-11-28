@@ -17,8 +17,8 @@ A port to the Xbox emulators is planned: addresses will differ there, but
 
 | Path | Contents |
 |---|---|
-| `mouse-pad/` | the bridge and its modules (`gta_gamestate`, `gta_patches`, `gta_tuning`, `gta_cheats`), and the calibrator |
-| `data/` | clamp patch list, cheat files, reference aim curve |
+| `mouse-pad/` | the bridge and its modules: `look_model` / `look_sender` (mouse to stick), `gta_gamestate`, `gta_patches`, `gta_tuning`, `gta_cheats`, and their tests (`test_*.py`) |
+| `data/` | clamp patch list, cheat files |
 | `ps5repl/` | payload source (`make` needs the ps5-payload-sdk in `~/.local/opt`) |
 | `notes/` | `PATCHES.md` (what is patched and why), `input_pipeline.md` (how stick input becomes camera motion) |
 | `tools/` | test and probe scripts, e.g. `probe_look.py`, `cheat_integrity.py`, `repl.py` |
@@ -40,29 +40,36 @@ relative to the project, through their real path.
    Launch it from Payload Manager. A new instance replaces a running one. Do not run
    CheatRunner at the same time: two tools patching the same game get in each other's
    way.
-2. Copy the aim curve into place: `cp data/mouse-pad-curve.json ~/.config/`
-3. Set the in-game options below.
-4. Tell the scripts where the PS5 is: `export PS5_HOST=<ps5 ip>`. The default is the
+2. Set the in-game options below.
+3. Tell the scripts where the PS5 is: `export PS5_HOST=<ps5 ip>`. The default is the
    author's LAN address.
-5. Run `mouse-pad.py --speed 16000` and press F10 to take control. In chiaki-ng, pick
-   the "mouse-pad DualSense".
+4. Run `mouse-pad.py` and press F10 to take control. In chiaki-ng, pick the
+   "mouse-pad DualSense". `--speed` sets the sensitivity: the mouse counts per second that
+   turn the camera at its fastest (default 16000; lower is faster).
 
-## In-game settings (required for the aim curve)
+## How the mouse becomes camera motion
 
-The curve in `data/mouse-pad-curve.json` was measured with these settings. With other
-settings the mouse is no longer linear: small motions jump, or the vertical axis kicks.
+`look_model` is the game's stick-to-turn-rate pipeline, taken from its code and checked
+against the running game (`notes/input_pipeline.md`): byte decode, radial deadzone, look
+scale, response curve, turn speeds. `look_sender` uses its exact inverse. Every
+millisecond it sends the stick value whose turn rate equals the mouse's average speed over
+the last game frame (1/30 s). The game reads the stick once per frame, at a moment we
+cannot see, so each read gets exactly one frame of mouse motion: no doubled or dropped
+frames. Stick bytes are rounded up or down at random so that each read's expected turn
+rate is exact. The same degrees per mouse count apply on both axes and while aiming.
+
+## In-game settings (required for the look model)
+
+`look_model` assumes these settings. With others the mouse turns too fast or too slow,
+or not in proportion to the mouse.
 
 | Setting | Value | Why |
 |---|---|---|
-| Right stick deadzone | **0** | The game's deadzone becomes 0.01 (0.206 at the default 4). The curve assumes 0, and the game's deadzone is radial, so a larger one makes vertical jitter during horizontal swipes. |
-| Sensitivity sliders | **maximum** (all at 14 of 14) | They set the camera speed (S = 1.65) the curve was measured at. |
-| Targeting / aim mode | **Free aim** | Assisted modes add lock-on and aim slowdown near targets. |
-| Response curve | **default** | The curve was measured on it. |
+| Right stick deadzone | **0** | The game's deadzone becomes 0.01 (0.206 at the default 4), which the model uses. |
+| Sensitivity sliders | **maximum** (all at 14 of 14) | They set the camera speed multiplier (S = 1.65) in the model. |
+| Targeting / aim mode | **Free aim** | Assisted modes slow the camera near targets, which the model cannot predict. |
+| Response curve | **default** | Its curves (on foot `0.7(m/0.9)^2`, aiming `0.6 m^1.25`) are in the model. |
 | Invert look | **off** | Use `--invert-y` instead. |
-
-Recalibrating with `mouse-pad-calibrate.py` only works with the game patches **off**.
-With look scale 4 the camera turns faster than its video tracker can follow, so above
-~0.6 stick the readings fall instead of rising, and the curve comes out wrong.
 
 ## Keys
 
@@ -72,8 +79,8 @@ With look scale 4 the camera turns faster than its video tracker can follow, so 
 * Numpad: flight stick. 8 / 5 / 4 / 6 move the left stick, 7 / 9 yaw, 1 / 3 are
   D-pad left / right, and **0 fires** (R1, which shoots from every vehicle, aircraft
   included).
-* F1-F4 and F6-F9: cheats. Each one shows a PS5 notification.
-  * F1: Unlimited Health
+* F11, F2-F4 and F6-F9: cheats. Each one shows a PS5 notification.
+  * F11: Unlimited Health
   * F2: Unlimited Stamina
   * F3: Max Relationship
   * F4: Clear Wanted Level

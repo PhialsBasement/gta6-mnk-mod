@@ -17,6 +17,7 @@ value is in `input_pipeline.md`.
 | Look scale | LOOK_LR / LOOK_UD action + 0x110 (actions 390 and 637 of the table at 0xD7B30EC) | 1.0 | 4.0 (`--look-scale`) | `gta_patches.py` |
 | Look acceleration off | 0xB1690C0 (third person), 0xB169508 (first person) | 0.925, 0.9 | 2.0 | `gta_tuning.py` |
 | Speed slew off | each camera's param 58 (vtable 0x9FB0C00), pointers at +0x68 / +0x70 | -> accel 8.4/s, decel 9/s | -> 1000.0 at 0x9AAA4B0 | `gta_tuning.py` |
+| Axis snapping off | byte +0x3C of every look-input metadata (vtables 0xA2EA4D8 on foot, 0xA2EA498 aim), found through the behaviour pool | 1 (snap within 20° / 10°) | 0 | `gta_tuning.py` |
 
 * **Look scale** gives the fast flicks: the camera uses the unclamped look value, so turn
   speed keeps growing past full stick (up to ~842 °/s heading at 4.0).
@@ -31,10 +32,12 @@ value is in `input_pipeline.md`.
   one frame. The pointers sit in heap objects that the game rebuilds with each camera,
   so `gta_tuning` re-finds the cameras (it walks the behaviour pool at 0xAE76D78, which
   takes ~0.9 s) every 30 s.
+* **Axis snapping**: within 20° of vertical or 10° of horizontal the game shrank the
+  minor axis, so small diagonal corrections disappeared and motion jumped at the cone
+  edges. 23 look-input metadata objects carry the flag (on foot, aim, and other cameras).
 * **Not patched yet**:
   * the reversal brake in 0x472F830, which cuts speed on a sharp direction change for one
     frame now;
-  * axis snapping (meta+0x3C), which drops the minor axis within 20°/10° of an axis;
   * the cubic response below |V| = 1;
   * the aim-mode acceleration threshold 0xB1690AC (0.975).
 
@@ -44,11 +47,11 @@ value is in `input_pipeline.md`.
 
 * `python3 gta_patches.py revert`: clamps and look scale back to stock.
 * `python3 gta_tuning.py revert`: acceleration thresholds back to stock. A fresh process
-  does not know the original slew pointers, so slew stays off until the game rebuilds its
-  cameras or restarts.
+  does not know the original slew pointers or snap bytes, so those stay patched until the
+  game rebuilds its cameras or restarts.
 * Restarting the game undoes everything.
 
-## Cheats (F1-F4, F6-F9)
+## Cheats (F11, F2-F4, F6-F9)
 
 `gta_cheats.py` applies community CheatRunner files (`data/cheats`). Each cheat is a
 cave (new code in unused space at the end of the code segment) plus a hook (a jump into

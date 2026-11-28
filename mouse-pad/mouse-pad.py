@@ -7,7 +7,7 @@ memory through ps5repl (gta_gamestate.py). While that is unavailable
 it is guessed from the DualSense trigger effects the PS5 sends (same
 rules as ConsoleMouse).
 
-F1-F4 and F6-F9 toggle the cheats in gta_cheats.py (CHEAT_KEYS order);
+F11, F2-F4 and F6-F9 toggle the cheats in gta_cheats.py (CHEAT_KEYS order);
 cheats and F10 show a PS5 notification.
 
 Keys follow GTA V's PC defaults wherever GTA VI has the same action.
@@ -15,10 +15,12 @@ F10 toggles control (grabs keyboard and mouse). Ctrl+Alt+Backspace
 always releases. Hold X for gentle input. [ / ] make the mouse slower /
 faster by 10% and print the --speed to keep.
 
-Usage: mouse-pad.py [--speed 4000] [--deadzone 0.12] [--invert-y]
+The mouse turns the camera through the right stick: look_sender sends the stick value
+whose turn rate, by the game's own response (look_model), matches the mouse's.
+
+Usage: mouse-pad.py [--speed 16000] [--invert-y] [--look-scale 4]
 """
 import argparse
-import json
 import math
 import os
 import selectors
@@ -28,29 +30,21 @@ import time
 import evdev
 from evdev import ecodes as e
 
-# 1 ms so each held stick value ends within 1 ms of a full game frame.
+import look_model
+from gta_cheats import Actions
+from gta_gamestate import GameState
+from look_sender import LookSender
+
+# Main loop period (s): the stick is updated every millisecond.
 TICK = 0.001
-# Owed mouse counts below this wait for more motion instead of moving the stick.
-MIN_COUNTS = 0.5
-# The DualSense stick is one byte; the PS5 reads byte b as (b - 127.5) / 127, so the two
-# centre bytes are +-0.004 (lost in the game's deadzone) and other bytes 1/127 apart.
-STICK_CENTRE = 127.5
-STICK_SEND_SCALE = 127.5   # byte = round(STICK_CENTRE + value * this), as DualSense.send
-STICK_READ_SCALE = 127.0   # what the PS5 divides by
-# Leftover below one byte is dropped once the mouse has rested this long (s).
-DITHER_IDLE_S = 0.5
+STICK_SEND_SCALE = 127.5   # DualSense.send: byte = round(127.5 + value * this)
 
 
-def stick_byte(value):
-    """The byte DualSense.send puts on the wire for a stick value."""
-    return max(0, min(255, int(STICK_CENTRE + value * STICK_SEND_SCALE + 0.5)))
+def stick_value(byte):
+    """The value DualSense.send turns into exactly this byte."""
+    return (byte - 127.5) / STICK_SEND_SCALE
 
 
-def stick_seen(byte):
-    """What the game gets for a byte; the two centre bytes count as zero."""
-    if abs(byte - STICK_CENTRE) < 1:
-        return 0.0
-    return (byte - STICK_CENTRE) / STICK_READ_SCALE
 ZOOM_PULSE = 0.15
 STATE_FILE = os.path.expanduser("~/.cache/mouse-pad-vehicle")
 
@@ -127,7 +121,8 @@ VEHICLE = {
 }
 GENTLE = e.KEY_X
 # Cheat toggles, in gta_cheats.load_cheats() order (F5 is PS, F10 control, F12 Create).
-CHEAT_KEYS = [e.KEY_F1, e.KEY_F2, e.KEY_F3, e.KEY_F4, e.KEY_F6, e.KEY_F7, e.KEY_F8, e.KEY_F9]
+# F1 does not reach mouse-pad on every keyboard, so the first cheat is on F11.
+CHEAT_KEYS = [e.KEY_F11, e.KEY_F2, e.KEY_F3, e.KEY_F4, e.KEY_F6, e.KEY_F7, e.KEY_F8, e.KEY_F9]
 # [ slower, ] faster: each press scales --speed by this factor.
 SENS_SLOWER, SENS_FASTER = e.KEY_LEFTBRACE, e.KEY_RIGHTBRACE
 SENS_STEP = 1.1
@@ -197,6 +192,7 @@ class DualSense:
         # Full deflection reaches 0 and 255, like a real stick.
         to8 = lambda v: max(0, min(255, int(127.5 + v * 127.5 + 0.5)))
         rep[1], rep[2], rep[3], rep[4] = to8(lx), to8(ly), to8(rx), to8(ry)
+        right_stick = (rep[3], rep[4])
         rep[5], rep[6] = l2, r2
         self.seq = (self.seq + 1) & 0xFF
         rep[7] = self.seq
@@ -216,6 +212,7 @@ class DualSense:
         rep[37] = 0x82
         rep[53] = 0x0A
         os.write(self.fd, struct.pack("<IH", UHID_INPUT2, len(rep)) + bytes(rep))
+        return right_stick
 
     def handle(self):
         """Service one uhid event; return a log line or None."""
@@ -297,95 +294,6 @@ def classify(path):
     return None
 
 
-class Axis:
-    """Mouse distance in, the same camera distance out every time.
-
-    The game reads the stick once per frame, and any span exactly one
-    frame long contains exactly one read. So each stick value is held
-    for one frame and pays off one frame's worth of the counts owed.
-    `speed` counts/s = full stick. Excess beyond full stick is dropped
-    after `carry` frames, so a flick never keeps going on its own.
-    """
-
-    def __init__(self):
-        self.owed = 0.0
-        self.d = 0.0
-        self.hold_until = 0.0
-        self.out = 0.0       # stick value held for the current frame, a whole step
-        self.residue = 0.0   # rounding left over from earlier frames, sent later
-        self.last_motion = 0.0
-
-    def step(self, counts, now, a, speed):
-        self.owed += counts
-        if now < self.hold_until:
-            return self.out
-        # Back-to-back holds keep the frame cadence; after a pause, start now.
-        start = self.hold_until if now - self.hold_until < TICK else now
-        self.d = 0.0
-        if abs(self.owed) >= MIN_COUNTS:
-            self.d = max(-1.0, min(1.0, self.owed / (speed * a.frame)))
-            self.owed -= self.d * speed * a.frame
-            cap = speed * a.frame * a.carry
-            self.owed = max(-cap, min(cap, self.owed))
-        want = self.stick(a)
-        if not want and abs(self.residue) < 1 / STICK_READ_SCALE:
-            # Too little for one byte: keep it for the next motion unless the mouse rests.
-            if now - self.last_motion > DITHER_IDLE_S:
-                self.residue = 0.0
-            self.out = 0.0
-            return 0.0
-        self.last_motion = now
-        self.out = self.dither(want)
-        self.hold_until = start + a.frame
-        return self.out
-
-    def stick(self, a):
-        if not self.d:
-            return 0.0
-        mag = stick_for(abs(self.d), a)
-        return mag if self.d > 0 else -mag
-
-    def dither(self, want):
-        """Stick value for the byte nearest to want, carrying what the game will not
-        see (rounding, centre bytes) into later frames."""
-        total = want + self.residue
-        byte = stick_byte(total)
-        self.residue = total - stick_seen(byte)
-        return (byte - STICK_CENTRE) / STICK_SEND_SCALE
-
-
-CURVE_FILE = os.path.expanduser("~/.config/mouse-pad-curve.json")
-
-
-def load_curve():
-    """Measured (turn, stick) pairs from mouse-pad-calibrate.py."""
-    try:
-        with open(CURVE_FILE) as fh:
-            c = json.load(fh)
-    except (OSError, ValueError):
-        return None
-    pts, best = [(0.0, 0.0)], 0.0
-    for s, t in zip(c["stick"], c["turn"]):
-        if best == 0.0 and t < 0.01:
-            pts[0] = (0.0, s)  # still inside the game's deadzone
-        elif t > best + 1e-3:
-            best = t
-            pts.append((t, s))
-    return pts if best > 0.5 else None
-
-
-def stick_for(x, a):
-    """Stick value that makes the game turn at fraction x of max."""
-    if a.lut:
-        pts = a.lut
-        for (t0, s0), (t1, s1) in zip(pts, pts[1:]):
-            if x <= t1:
-                return s0 + (s1 - s0) * (x - t0) / (t1 - t0)
-        return 1.0
-    # No measurement: undo a power curve, then skip the deadzone.
-    return a.deadzone + (1 - a.deadzone) * x ** (1 / a.curve)
-
-
 def unit(x, y):
     """Clamp to the unit circle so diagonals are not faster."""
     x, y = max(-1, min(1, x)), max(-1, min(1, y))
@@ -405,16 +313,21 @@ class Bridge:
         self.vehicle = os.path.exists(STATE_FILE)
         self.held = set()
         self.pulses = {}
-        self.ax, self.ay = Axis(), Axis()
+        # Look scale 0 leaves the game unpatched: stock scale 1.
+        scale = args.look_scale or 1.0
+        self.look_models = {
+            "foot": look_model.LookModel(look_model.ON_FOOT_CURVE, look_model.ON_FOOT_MAX_SPEEDS, scale),
+            "aim": look_model.LookModel(look_model.AIM_CURVE, look_model.AIM_MAX_SPEEDS, scale),
+        }
+        self.look = LookSender(self.look_models)
         self.dx = self.dy = 0
         self.fb_state, self.fb_since = "other", time.monotonic()
         self.last_triangle = -1e9
         self.exit_at = None
         self.left_at = -1e9
-        # Imported here: mouse-pad-calibrate.py loads this file for DualSense only.
-        from gta_gamestate import GameState
-        from gta_cheats import Actions
         self.game = GameState(args.look_scale)
+        self.send_log = open(args.send_log, "w", buffering=1) if args.send_log else None
+        self.last_sent = None
         self.actions = Actions()
         self.game_error = ""
         self.game_patches = ""
@@ -580,15 +493,25 @@ class Bridge:
         dx = self.dx if on else 0
         dy = (-self.dy if a.invert_y else self.dy) if on else 0
         self.dx = self.dy = 0
-        # GTA VI turns 360 deg/s across, 288 (aiming 120) up/down.
         aiming = e.BTN_RIGHT in self.held and not self.vehicle
-        vy = (120 if aiming else 288) / 360
-        rx = self.ax.step(dx, now, a, a.speed)
-        ry = self.ay.step(dy, now, a, a.speed * vy)
+        # --speed counts/s turn the camera at its fastest; same degrees per count on both axes.
+        deg_per_count = self.look_models["foot"].max_rate() / a.speed
+        bx, by = self.look.step(now, dx, dy, deg_per_count, "aim" if aiming else "foot")
+        rx, ry = stick_value(bx), stick_value(by)
         lx, ly, l2, r2, btns, hat, (kx, ky) = self.out
         if kx or ky:
             rx, ry = kx, ky
-        self.ds.send(lx, ly, rx, ry, l2, r2, btns, hat)
+        sent = self.ds.send(lx, ly, rx, ry, l2, r2, btns, hat)
+        self.log_send(now, sent)
+
+    def log_send(self, now, sent):
+        """--send-log: time and right-stick bytes whenever they change."""
+        if not self.send_log:
+            return
+        if sent == self.last_sent:
+            return
+        self.last_sent = sent
+        self.send_log.write("%.6f %d %d\n" % (now, *sent))
 
     # -- devices -------------------------------------------------------------
     def scan(self):
@@ -659,27 +582,21 @@ class Bridge:
             self.game.close()
             self.actions.close()
             self.ds.close()
+            if self.send_log:
+                self.send_log.close()
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--speed", type=float, default=4000,
-                    help="mouse counts/s for full stick (lower = faster)")
-    ap.add_argument("--deadzone", type=float, default=0.18)
+    ap.add_argument("--speed", type=float, default=16000,
+                    help="mouse counts/s that turn the camera at its fastest (lower = faster)")
     ap.add_argument("--invert-y", action="store_true")
-    ap.add_argument("--frame", type=float, default=1 / 30,
-                    help="game frame time in s; must match the game (1/60 for 60 fps)")
-    ap.add_argument("--curve", type=float, default=1.0,
-                    help="game stick curve exponent (try 1.5 to 2)")
-    ap.add_argument("--carry", type=float, default=1.0,
-                    help="frames of over-fast flick kept (0 = drop)")
     ap.add_argument("--look-scale", type=float, default=4.0,
                     help="GTA look patches: look values x this past the old full stick "
                          "(0 = leave the game unpatched)")
+    ap.add_argument("--send-log", metavar="FILE",
+                    help="write the time (monotonic s) and right-stick bytes of every change")
     args = ap.parse_args()
-    args.lut = load_curve()
-    print("aim curve:", f"measured ({CURVE_FILE})" if args.lut
-          else f"deadzone {args.deadzone}, curve {args.curve}", flush=True)
     Bridge(args).run()
 
 
