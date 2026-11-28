@@ -17,7 +17,7 @@ A port to the Xbox emulators is planned: addresses will differ there, but
 
 | Path | Contents |
 |---|---|
-| `mouse-pad/` | the bridge and its modules: `look_model` / `look_sender` (mouse to stick), `gta_gamestate`, `gta_patches`, `gta_tuning`, `gta_weather`, `gta_fps`, `gta_closefix`, `gta_cheats`, and their tests (`test_*.py`) |
+| `mouse-pad/` | the bridge and its modules: `look_model` / `look_sender` (mouse to stick), `gta_gamestate`, `gta_patches`, `gta_tuning`, `gta_weather`, `gta_fps`, `gta_closefix`, `gta_cheats`, `gta_gadgets`, and their tests (`test_*.py`) |
 | `data/` | clamp patch list, cheat files |
 | `ps5repl/` | payload source (`make` needs the ps5-payload-sdk in `~/.local/opt`) |
 | `notes/` | `PATCHES.md` (what is patched and why), `input_pipeline.md` (how stick input becomes camera motion) |
@@ -91,6 +91,9 @@ or not in proportion to the mouse.
   * F9: No Money Confiscation
 
   Turn cheats on once you are in the world, not during a load.
+* `gta_gadgets.py grant` (not a key; run it in the world): adds the story tools to the
+  inventory: key cloner, slim jim, dye pack jammer, tracker jammer, cut-off tool and snap
+  gun. Save afterwards to keep them.
 * The rest of the layout follows GTA V's PC defaults. See `GLOBAL` and `VEHICLE` in
   `mouse-pad.py`.
 
