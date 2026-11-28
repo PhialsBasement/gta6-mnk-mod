@@ -32,6 +32,11 @@
 #define DR6_B0 0x1ul
 /* Not a DR7 value: marks a dry run, which arms nothing. */
 #define DR7_DRY_RUN (1ul << 63)
+/* In a dry run the address marks code: a thread whose stack holds a return address within
+ * MARK_SPAN bytes after it is the thread of interest (reported if the game hangs). */
+#define MARK_SPAN 0x400
+#define STACK_SCAN_QWORDS 512
+#define STACK_REPORT_QWORDS 48
 
 typedef struct {
   uint64_t rip;
@@ -46,6 +51,11 @@ typedef struct {
   Site sites[SITES_MAX];
   int nsites;
   int hits;
+  int stop_sig;            /* the fault signal that ended the watch, 0 if none */
+  int caught;              /* a thread was caught: by a fault, or on the mark at timeout */
+  lwpid_t caught_lwp;
+  struct reg caught_regs;
+  uint64_t caught_stack[STACK_REPORT_QWORDS];
 } Watch;
 
 static double
@@ -137,6 +147,46 @@ record_hit(Watch *w, lwpid_t lwp) {
   }
 }
 
+static uint64_t
+read_qword(pid_t pid, uint64_t addr) {
+  uint32_t lo = (uint32_t)dbg_ptrace(PT_READ_D, pid, (void *)addr, 0);
+  uint32_t hi = (uint32_t)dbg_ptrace(PT_READ_D, pid, (void *)(addr + 4), 0);
+  return (uint64_t)hi << 32 | lo;
+}
+
+static void
+catch_thread(Watch *w, lwpid_t lwp, const struct reg *regs) {
+  w->caught = 1;
+  w->caught_lwp = lwp;
+  w->caught_regs = *regs;
+  for (int i = 0; i < STACK_REPORT_QWORDS; i++) {
+    w->caught_stack[i] = read_qword(w->pid, regs->r_rsp + 8ul * i);
+  }
+}
+
+static int
+is_fault(int sig) {
+  return sig == SIGSEGV || sig == SIGBUS || sig == SIGILL || sig == SIGFPE || sig == SIGABRT;
+}
+
+/* Finds the thread whose stack holds a return address in [mark, mark + MARK_SPAN). */
+static void
+catch_marked_thread(Watch *w, uint64_t mark) {
+  for (int i = 0; i < w->nthreads; i++) {
+    struct reg regs;
+    if (dbg_ptrace(PT_GETREGS, w->threads[i], &regs, 0) != 0) {
+      continue;
+    }
+    for (int k = 0; k < STACK_SCAN_QWORDS; k++) {
+      uint64_t v = read_qword(w->pid, regs.r_rsp + 8ul * k);
+      if (v >= mark && v < mark + MARK_SPAN) {
+        catch_thread(w, w->threads[i], &regs);
+        return;
+      }
+    }
+  }
+}
+
 /* Waits for the process to stop; returns the stop signal, 0 on timeout, -1 if it is gone. */
 static int
 wait_stop(pid_t pid, double deadline) {
@@ -179,6 +229,14 @@ collect(Watch *w, int max_hits, double deadline) {
     memset(&info, 0, sizeof(info));
     dbg_ptrace(PT_LWPINFO, w->pid, &info, sizeof(info));
     pass_sig = 0;
+    if (is_fault(sig)) {
+      struct reg regs;
+      w->stop_sig = sig;
+      if (dbg_ptrace(PT_GETREGS, info.pl_lwpid, &regs, 0) == 0) {
+        catch_thread(w, info.pl_lwpid, &regs);
+      }
+      return; /* left stopped; after detach the fault repeats and the game crashes as it would */
+    }
     if (sig == SIGTRAP) {
       record_hit(w, info.pl_lwpid);
       repl_log("watch: hit lwp %d", (int)info.pl_lwpid);
@@ -201,6 +259,24 @@ report(Resp *r, const Watch *w, uint64_t base) {
             g->r_r9, g->r_r12, g->r_r13, g->r_r14, g->r_r15);
   }
   rappend(r, "(x86 reports data watch hits after the access: rip is the next instruction)\n");
+  if (!w->caught) {
+    return;
+  }
+  const struct reg *g = &w->caught_regs;
+  rappend(r, "%s lwp %d: rip 0x%lx (base+0x%lx)\n", w->stop_sig ? "fault" : "marked thread at timeout",
+          (int)w->caught_lwp, (unsigned long)g->r_rip, (unsigned long)(g->r_rip - base));
+  if (w->stop_sig) {
+    rappend(r, "  signal %d\n", w->stop_sig);
+  }
+  rappend(r, "  rax %lx rbx %lx rcx %lx rdx %lx rsi %lx rdi %lx\n", g->r_rax, g->r_rbx, g->r_rcx, g->r_rdx,
+          g->r_rsi, g->r_rdi);
+  rappend(r, "  rbp %lx rsp %lx r8 %lx r9 %lx r10 %lx r11 %lx r12 %lx r13 %lx r14 %lx r15 %lx\n", g->r_rbp,
+          g->r_rsp, g->r_r8, g->r_r9, g->r_r10, g->r_r11, g->r_r12, g->r_r13, g->r_r14, g->r_r15);
+  rappend(r, "  stack:");
+  for (int i = 0; i < STACK_REPORT_QWORDS; i++) {
+    rappend(r, "%s %lx", i % 8 ? "" : "\n   ", (unsigned long)w->caught_stack[i]);
+  }
+  rappend(r, "\n");
 }
 
 static void
@@ -241,6 +317,9 @@ cmd_watch(Resp *r, const char *args) {
             (unsigned long)len, armed, w->nthreads, seconds);
     if (armed > 0) {
       collect(w, max_hits, now_s() + seconds);
+    }
+    if (dr7 == DR7_DRY_RUN && !w->caught) {
+      catch_marked_thread(w, addr);
     }
     repl_log("watch: clearing (%d hits)", w->hits);
     if (dr7 != DR7_DRY_RUN) {
