@@ -90,6 +90,7 @@ GLOBAL = {
     e.KEY_KP4: LS(-1, 0), e.KEY_KP6: LS(1, 0),
     e.KEY_KP7: B(SQUARE), e.KEY_KP9: B(CIRCLE),      # yaw
     e.KEY_KP1: LEFT, e.KEY_KP3: RIGHT,
+    e.KEY_KP0: B(R1),                                # fire aircraft/vehicle weapon
     # Look keys (right stick) for minigames; the mouse is the real look.
     e.KEY_I: RS(0, -1), e.KEY_K: RS(0, 1), e.KEY_J: RS(-1, 0), e.KEY_L: RS(1, 0),
     # Mouse.

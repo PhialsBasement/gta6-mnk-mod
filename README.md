@@ -69,6 +69,9 @@ With look scale 4 the camera turns faster than its video tracker can follow, so 
 * F10: take or release control. Ctrl+Alt+Backspace always releases.
 * `[` / `]`: mouse slower / faster by 10%. Prints the `--speed` to keep.
 * X: gentle input.
+* Numpad: flight stick. 8 / 5 / 4 / 6 move the left stick, 7 / 9 yaw, 1 / 3 are
+  D-pad left / right, and **0 fires** (R1, which shoots from every vehicle, aircraft
+  included).
 * F1-F4 and F6-F9: cheats. Each one shows a PS5 notification.
   * F1: Unlimited Health
   * F2: Unlimited Stamina
