@@ -1,0 +1,7 @@
+# Reverse-engineering material: decompiled game code and third-party sources, kept locally only.
+re/
+__pycache__/
+# Build outputs; ps5repl.elf is attached to GitHub releases instead.
+ps5repl/ps5repl.elf
+tools/repltest/dump_test
+tools/repltest/repl_host

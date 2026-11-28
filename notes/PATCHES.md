@@ -1,0 +1,76 @@
+# Game patches: the working combo
+
+GTA VI, PS5, PPSA38500 v01.002.001. Every patch is in memory only: a game restart undoes it.
+`mouse-pad.py` reapplies the look and camera patches itself (`gta_gamestate.GameState`). It
+waits for 10 s of gameplay with no menu up after every game start, because during bring-up
+the game can still move its tables and a write would land in freed memory. It then checks
+every 5 s.
+
+Addresses are IDA addresses; at runtime add the eboot base, 0x400000. The evidence for each
+value is in `input_pipeline.md`.
+
+## Camera and input
+
+| Patch | Where | Stock | Patched | Code |
+|---|---|---|---|---|
+| Look clamp | 658 rip-relative fields in 236 inlined action getters (`data/gta_clamp_patches.json`) | load ±1.0 | load ±64.0 (0x9AAB4A0 / 0x9AB1F90) | `gta_patches.py` |
+| Look scale | LOOK_LR / LOOK_UD action + 0x110 (actions 390 and 637 of the table at 0xD7B30EC) | 1.0 | 4.0 (`--look-scale`) | `gta_patches.py` |
+| Look acceleration off | 0xB1690C0 (third person), 0xB169508 (first person) | 0.925, 0.9 | 2.0 | `gta_tuning.py` |
+| Speed slew off | each camera's param 58 (vtable 0x9FB0C00), pointers at +0x68 / +0x70 | -> accel 8.4/s, decel 9/s | -> 1000.0 at 0x9AAA4B0 | `gta_tuning.py` |
+
+* **Look scale** gives the fast flicks: the camera uses the unclamped look value, so turn
+  speed keeps growing past full stick (up to ~842 °/s heading at 4.0).
+* **Look clamp**: the report predicts the camera does not need it (it reads the value
+  unclamped). It mainly changes clamped LOOK users such as lock-on target switching.
+  Reverting it while keeping scale 4 is untested.
+* **Look acceleration**: past the threshold, holding for 0.25 s blended over 0.275 s
+  to a ~1.27x faster curve, so the speed changed in the middle of a swipe. 2.0 can never
+  be reached because the curve input is capped at 1.
+* **Speed slew**: the camera's turn speed chased the stick at 8.4/s up and 9/s down,
+  which caused start and stop lag. Pointing both limits at 1000.0 lets it follow within
+  one frame. The pointers sit in heap objects that the game rebuilds with each camera,
+  so `gta_tuning` re-finds the cameras (it walks the behaviour pool at 0xAE76D78, which
+  takes ~0.9 s) every 30 s.
+* **Not patched yet**:
+  * the reversal brake in 0x472F830, which cuts speed on a sharp direction change for one
+    frame now;
+  * axis snapping (meta+0x3C), which drops the minor axis within 20°/10° of an axis;
+  * the cubic response below |V| = 1;
+  * the aim-mode acceleration threshold 0xB1690AC (0.975).
+
+  See `input_pipeline.md` §12 C.
+
+## Undo
+
+* `python3 gta_patches.py revert`: clamps and look scale back to stock.
+* `python3 gta_tuning.py revert`: acceleration thresholds back to stock. A fresh process
+  does not know the original slew pointers, so slew stays off until the game rebuilds its
+  cameras or restarts.
+* Restarting the game undoes everything.
+
+## Cheats (F1-F4, F6-F9)
+
+`gta_cheats.py` applies community CheatRunner files (`data/cheats`). Each cheat is a
+cave (new code in unused space at the end of the code segment) plus a hook (a jump into
+it).
+
+* Caves are written before hooks, and only while their hook is off, so nothing runs a cave
+  while it is being written. Writes are split into 256-byte pieces (the ps5repl `write`
+  limit).
+* Hooks are swapped with `awrite`: aligned 8-byte stores, so a game thread sees the old or
+  the new instruction, never half of each. A hook spanning two qwords first gets `jmp $`
+  at its start, then its tail, then its head.
+* Switching a cheat off restores only the hook; the cave stays, because a thread may still
+  be inside it.
+
+Mistakes that broke the game, kept here so they are not repeated:
+
+* **Pausing the game with ptrace to write** (the old `swrite`) corrupted memory: it
+  interrupts every system call the game's threads are in, file streaming included.
+  Models, guns and cars broke.
+* **Silent truncation**: `write` used to cut input at 256 bytes and still report
+  "verified". The 257-byte Clear Wanted Level cave and the 425-byte Max Criminal Profile
+  cave were left incomplete, and the game crashed at 0x936C000.
+* **Faking the criminal-profile tier** by patching the tier getter 0x1642630 to return 7
+  corrupted memory: its 25 callers use it for more than the player's own tier.
+* **Enabling a cheat right after a load** can crash it. Turn cheats on once in the world.
