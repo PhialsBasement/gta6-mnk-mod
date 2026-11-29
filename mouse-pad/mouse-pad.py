@@ -7,7 +7,7 @@ memory through ps5repl (gta_gamestate.py). While that is unavailable
 it is guessed from the DualSense trigger effects the PS5 sends (same
 rules as ConsoleMouse).
 
-F11, F2-F4 and F6-F9 toggle the cheats in gta_cheats.py (CHEAT_KEYS order);
+F11, F2-F4, F6-F9 and Insert toggle the cheats in gta_cheats.py (CHEAT_KEYS order);
 cheats and F10 show a PS5 notification.
 
 Keys follow GTA V's PC defaults wherever GTA VI has the same action.
@@ -122,7 +122,8 @@ VEHICLE = {
 GENTLE = e.KEY_X
 # Cheat toggles, in gta_cheats.load_cheats() order (F5 is PS, F10 control, F12 Create).
 # F1 does not reach mouse-pad on every keyboard, so the first cheat is on F11.
-CHEAT_KEYS = [e.KEY_F11, e.KEY_F2, e.KEY_F3, e.KEY_F4, e.KEY_F6, e.KEY_F7, e.KEY_F8, e.KEY_F9]
+CHEAT_KEYS = [e.KEY_F11, e.KEY_F2, e.KEY_F3, e.KEY_F4, e.KEY_F6, e.KEY_F7, e.KEY_F8, e.KEY_F9,
+              e.KEY_INSERT]
 # [ slower, ] faster: each press scales --speed by this factor.
 SENS_SLOWER, SENS_FASTER = e.KEY_LEFTBRACE, e.KEY_RIGHTBRACE
 SENS_STEP = 1.1

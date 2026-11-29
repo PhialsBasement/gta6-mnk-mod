@@ -17,7 +17,7 @@ A port to the Xbox emulators is planned: addresses will differ there, but
 
 | Path | Contents |
 |---|---|
-| `mouse-pad/` | the bridge and its modules: `look_model` / `look_sender` (mouse to stick), `gta_gamestate`, `gta_patches`, `gta_tuning`, `gta_weather`, `gta_fps`, `gta_closefix`, `gta_cheats`, `gta_gadgets`, and their tests (`test_*.py`) |
+| `mouse-pad/` | the bridge and its modules: `look_model` / `look_sender` (mouse to stick), `gta_gamestate`, `gta_patches`, `gta_tuning`, `gta_weather`, `gta_fps`, `gta_closefix`, `gta_cheats`, `gta_nospread`, `gta_gadgets`, and their tests (`test_*.py`) |
 | `data/` | clamp patch list, cheat files |
 | `ps5repl/` | payload source (`make` needs the ps5-payload-sdk in `~/.local/opt`) |
 | `notes/` | `PATCHES.md` (what is patched and why), `input_pipeline.md` (how stick input becomes camera motion) |
@@ -80,7 +80,7 @@ or not in proportion to the mouse.
 * Numpad: flight stick. 8 / 5 / 4 / 6 move the left stick, 7 / 9 yaw, 1 / 3 are
   D-pad left / right, and **0 fires** (R1, which shoots from every vehicle, aircraft
   included).
-* F11, F2-F4 and F6-F9: cheats. Each one shows a PS5 notification.
+* F11, F2-F4, F6-F9 and Insert: cheats. Each one shows a PS5 notification.
   * F11: Unlimited Health
   * F2: Unlimited Stamina
   * F3: Max Relationship
@@ -89,6 +89,8 @@ or not in proportion to the mouse.
   * F7: Max Criminal Profile
   * F8: No Money Decrease
   * F9: No Money Confiscation
+  * Insert: No Weapon Spread (the mod's own: your shots go where the reticle points, at any
+    bloom; other characters keep their spread)
 
   Turn cheats on once you are in the world, not during a load.
 * `gta_gadgets.py grant` (not a key; run it in the world): adds the story tools to the

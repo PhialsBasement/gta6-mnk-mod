@@ -13,6 +13,7 @@ import os
 import queue
 import threading
 
+import gta_nospread
 from gta_gamestate import Repl
 
 CHEAT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "data", "cheats")
@@ -28,7 +29,7 @@ CHEAT_SOURCES = [
 
 
 def load_cheats():
-    """[(name, entries)] in key order."""
+    """[(name, entries)] in key order: the community cheats, then the mod's own."""
     cheats = []
     for fname, wanted in CHEAT_SOURCES:
         with open(os.path.join(CHEAT_DIR, fname)) as f:
@@ -36,6 +37,7 @@ def load_cheats():
         mods = {mod["name"]: mod["memory"] for mod in doc["mods"]}
         for name in wanted:
             cheats.append((name, mods[name]))
+    cheats.append(("No Weapon Spread", gta_nospread.ENTRIES))
     return cheats
 
 
