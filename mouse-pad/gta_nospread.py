@@ -5,7 +5,7 @@ spread. no_spread.asm hooks the weapon-spread update and the AccuracySpread and
 RecoilAccuracyMax getters. ENTRIES has the same form as a CheatRunner cheat
 ({offset, on, off}: the cave, then the hooks), so gta_cheats toggles it like the others.
 """
-import struct
+import gta_codepatch
 
 CAVE = 0x8F6B400
 # nasm -f bin no_spread.asm (test_no_spread.py checks it matches)
@@ -20,15 +20,5 @@ HOOKS = [
     (0x26F5310, CAVE + 5),    # AccuracySpread getter
     (0x26F54D0, CAVE + 10),   # RecoilAccuracyMax getter
 ]
-
-
-def _jmp(at, target):
-    return b"\xe9" + struct.pack("<i", target - (at + 5)) + b"\x90"
-
-
-def _entry(addr, on, off):
-    return {"offset": "%X" % addr, "on": on.hex(), "off": off.hex()}
-
-
-ENTRIES = [_entry(CAVE, CAVE_CODE, bytes(len(CAVE_CODE)))] + \
-          [_entry(addr, _jmp(addr, target), STOCK_PROLOGUE) for addr, target in HOOKS]
+ENTRIES = gta_codepatch.cave_cheat_entries(
+    CAVE, CAVE_CODE, [(a, STOCK_PROLOGUE, gta_codepatch.jmp_over(a, t, len(STOCK_PROLOGUE))) for a, t in HOOKS])
