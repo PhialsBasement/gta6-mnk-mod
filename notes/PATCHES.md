@@ -124,6 +124,14 @@ Mistakes that broke the game, kept here so they are not repeated:
 * **Faking the criminal-profile tier** by patching the tier getter 0x1642630 to return 7
   corrupted memory: its 25 callers use it for more than the player's own tier.
 * **Enabling a cheat right after a load** can crash it. Turn cheats on once in the world.
+* **VIper's names for the vehicle custom-item commands are swapped.** Its
+  `ADD_VEHICLE_CUSTOM_ITEM` handler (PS5 0x6DA0790) calls 0x2D44E80, which queues a REMOVAL
+  (it needs the item fitted, then adds it to the pending-removal list at +656); its
+  `REMOVE_VEHICLE_CUSTOM_ITEM` (0x6D93A60) goes through 0x805C480 to 0x805C550, which queues a
+  FIT (+648). Hooks built on VIper's names had add and remove backwards.
+* **Hardware breakpoints (`ps5repl watch` on live code)** crashed the game and took ps5repl
+  down with it (execute watch on the music state function 0x423C040). Never attach ptrace to
+  the running game; find things statically, or have a cave record values into unused data.
 
 ## Tried and dropped
 

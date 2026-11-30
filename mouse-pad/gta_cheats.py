@@ -14,6 +14,7 @@ import queue
 import threading
 
 import gta_nospread
+import gta_trackers
 from gta_gamestate import Repl
 
 CHEAT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "data", "cheats")
@@ -38,6 +39,7 @@ def load_cheats():
         for name in wanted:
             cheats.append((name, mods[name]))
     cheats.append(("No Weapon Spread", gta_nospread.ENTRIES))
+    cheats.append(("No Advanced Trackers", gta_trackers.ENTRIES))
     return cheats
 
 
