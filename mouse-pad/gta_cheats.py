@@ -13,6 +13,7 @@ import os
 import queue
 import threading
 
+import gta_health
 import gta_nospread
 import gta_trackers
 from gta_gamestate import Repl
@@ -20,18 +21,19 @@ from gta_gamestate import Repl
 CHEAT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "data", "cheats")
 BASE = 0x400000   # GTA's eboot base (ps5repl `base`)
 
-# File, and the cheats taken from it (None = all), in key order. TeeKay87's health and
-# ammo patch the same game code as ChawalAndDeigh's, so only its money cheats are used.
+# File, and the cheats taken from it, in key order. TeeKay87's health and ammo patch the
+# same game code as ChawalAndDeigh's, so only its money cheats are used. Unlimited Health
+# is the mod's own (gta_health), in ChawalAndDeigh's cave space.
 CHEAT_SOURCES = [
-    ("chawalanddeigh.json", ["Unlimited Health", "Unlimited Stamina", "Max Relationship",
+    ("chawalanddeigh.json", ["Unlimited Stamina", "Max Relationship",
                              "Clear Wanted Level", "Infinite Ammo", "Max Criminal Profile"]),
     ("teekay87.json", ["No Money Decrease", "No Money Confiscation"]),
 ]
 
 
 def load_cheats():
-    """[(name, entries)] in key order: the community cheats, then the mod's own."""
-    cheats = []
+    """[(name, entries)] in key order: health, the community cheats, then the mod's own."""
+    cheats = [("Unlimited Health", gta_health.ENTRIES)]
     for fname, wanted in CHEAT_SOURCES:
         with open(os.path.join(CHEAT_DIR, fname)) as f:
             doc = json.load(f)

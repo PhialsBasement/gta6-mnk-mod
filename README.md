@@ -17,7 +17,7 @@ A port to the Xbox emulators is planned: addresses will differ there, but
 
 | Path | Contents |
 |---|---|
-| `mouse-pad/` | the bridge and its modules: `look_model` / `look_sender` (mouse to stick), `gta_gamestate`, `gta_patches`, `gta_tuning`, `gta_weather`, `gta_fps`, `gta_closefix`, `gta_cheats`, `gta_nospread`, `gta_trackers`, `gta_gadgets`, and their tests (`test_*.py`) |
+| `mouse-pad/` | the bridge and its modules: `look_model` / `look_sender` (mouse to stick), `gta_gamestate`, `gta_patches`, `gta_tuning`, `gta_weather`, `gta_fps`, `gta_closefix`, `gta_cheats`, `gta_health`, `gta_nospread`, `gta_trackers`, `gta_gadgets`, and their tests (`test_*.py`) |
 | `data/` | clamp patch list, cheat files |
 | `ps5repl/` | payload source (`make` needs the ps5-payload-sdk in `~/.local/opt`) |
 | `notes/` | `PATCHES.md` (what is patched and why), `input_pipeline.md` (how stick input becomes camera motion) |
@@ -81,7 +81,8 @@ or not in proportion to the mouse.
   D-pad left / right, and **0 fires** (R1, which shoots from every vehicle, aircraft
   included).
 * F11, F2-F4, F6-F9, Insert and PgDn: cheats. Each one shows a PS5 notification.
-  * F11: Unlimited Health
+  * F11: Unlimited Health (the mod's own: your health never goes down, one-shots
+    included; it can only rise)
   * F2: Unlimited Stamina
   * F3: Max Relationship
   * F4: Clear Wanted Level
